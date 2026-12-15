@@ -787,6 +787,8 @@ async function loadCurrentDraw() {
             const data = result.data;
             window._currentMain = data.numbers || [];
             window._period = data.period || 0;
+            window._drawYear = data.draw_year || data.drawYear || 0;
+            window._seq = data.seq || data.period || 0;
             renderCurrentDraw(window._currentMain);
             I18n.updateAll();
             if (window._currentMain.length > 0) {
@@ -863,7 +865,7 @@ function renderHistory() {
     }
     const years = {};
     history.forEach(item => {
-        const year = item.drawTime ? new Date(item.drawTime).getFullYear() : I18n.t('unknown_year');
+        const year = item.draw_year || (item.drawTime ? new Date(item.drawTime).getFullYear() : I18n.t('unknown_year'));
         const key = String(year);
         if (!years[key]) years[key] = [];
         years[key].push(item);
@@ -982,10 +984,16 @@ function renderStats() {
             return new Date(item.drawTime) >= monthStart;
         });
     } else if (range === 'year') {
-        const yearStart = new Date(now.getFullYear(), 0, 1);
+        const currentYear = Number(
+            new Intl.DateTimeFormat('en-US', {
+                timeZone: 'Asia/Ho_Chi_Minh',
+                year: 'numeric'
+            }).format(new Date())
+        );
         filteredHistory = history.filter(item => {
+            if (item.draw_year) return Number(item.draw_year) === currentYear;
             if (!item.drawTime) return false;
-            return new Date(item.drawTime) >= yearStart;
+            return new Date(item.drawTime).getFullYear() === currentYear;
         });
     }
     const freq = {};
@@ -1172,8 +1180,18 @@ function startSmartPolling() {
                         const result = await response.json();
                         if (result.success && result.data) {
                             const data = result.data;
-                            if (data.period > window._period && data.numbers && data.numbers.length > 0) {
+                            const incomingYear = data.drawYear || data.draw_year || 0;
+                            const incomingSeq = data.seq || data.period || 0;
+                            const currentYear = window._drawYear || 0;
+                            const currentSeq = window._seq || window._period || 0;
+
+                            if (
+                                (incomingYear > currentYear || (incomingYear === currentYear && incomingSeq > currentSeq)) &&
+                                data.numbers && data.numbers.length > 0
+                            ) {
                                 window._period = data.period;
+                                window._drawYear = incomingYear;
+                                window._seq = incomingSeq;
                                 window._currentMain = data.numbers;
                                 await startRollingAnimation(data.numbers);
                                 await loadHistory();
@@ -1300,8 +1318,18 @@ function connectWebSocket() {
             }
         
             if (data.type === 'current') {
-                if (data.data.period > window._period && data.data.numbers.length > 0) {
+                const incomingYear = data.data.draw_year || data.data.drawYear || 0;
+                const incomingSeq = data.data.seq || data.data.period || 0;
+                const currentYear = window._drawYear || 0;
+                const currentSeq = window._seq || window._period || 0;
+
+                if (
+                    (incomingYear > currentYear || (incomingYear === currentYear && incomingSeq > currentSeq)) &&
+                    data.data.numbers && data.data.numbers.length > 0
+                ) {
                     window._period = data.data.period;
+                    window._drawYear = incomingYear;
+                    window._seq = incomingSeq;
                     window._currentMain = data.data.numbers;
                     renderCurrentDraw(data.data.numbers, false);
                     I18n.updateAll();
